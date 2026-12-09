@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2018, 2020, 2022, 2025 Jean-Philippe Cugnet <jean-philippe@cugnet.eu>
 # SPDX-FileCopyrightText: 2018 Marcin Górnik <marcin.gornik@gmail.com>
 # SPDX-FileCopyrightText: 2022 Phil Chen <06fahchen@gmail.com>
+# SPDX-FileCopyrightText: 2026 agustin2606 <agustinvarela2606@gmail.com>
 #
 # SPDX-License-Identifier: MIT
 
@@ -102,6 +103,35 @@ defmodule TypedStructTest do
              %TestStruct.AsSubmodule.Struct{
                field: nil
              }
+  end
+
+  test "generates an exception if `exception: true` is set" do
+    assert TestStruct.Error.__struct__() == %TestStruct.Error{
+             message: "an error occurred",
+             code: nil
+           }
+
+    assert TestStruct.Error.__struct__().__exception__ == true
+
+    assert_raise TestStruct.Error, "an error occurred", fn ->
+      raise TestStruct.Error, code: 1
+    end
+  end
+
+  test "generates a type for the exception" do
+    # Get both types and standardise them (remove line numbers and rename
+    # the second struct with the name of the first one).
+    type1 =
+      TestStruct.Error
+      |> extract_first_type()
+      |> standardise(TestStruct.Error)
+
+    type2 =
+      TestStruct.Error.Expected
+      |> extract_first_type()
+      |> standardise(TestStruct.Error.Expected)
+
+    assert type1 == type2
   end
 
   test "keeps the `@typedoc` if it exists" do
