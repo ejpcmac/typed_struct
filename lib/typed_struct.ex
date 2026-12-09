@@ -3,6 +3,7 @@
 # SPDX-FileCopyrightText: 2022 Jonathan Chukinas <chukinas@gmail.com>
 # SPDX-FileCopyrightText: 2022 Balázs Jávorszky <javorszky.balazs@estyle.hu>
 # SPDX-FileCopyrightText: 2022 Phil Chen <06fahchen@gmail.com>
+# SPDX-FileCopyrightText: 2026 agustin2606 <agustinvarela2606@gmail.com>
 #
 # SPDX-License-Identifier: MIT
 
@@ -46,6 +47,8 @@ defmodule TypedStruct do
       individual fields.
     * `opaque` - if set to true, creates an opaque type for the struct.
     * `module` - if set, creates the struct in a submodule named `module`.
+    * `exception` - if set to true, defines an exception with `defexception`
+      instead of a plain struct.
 
   ## Examples
 
@@ -97,6 +100,17 @@ defmodule TypedStruct do
           field :field_four, atom(), default: :hey
         end
       end
+
+  You can define an exception instead of a plain struct:
+
+      defmodule MyError do
+        use TypedStruct
+
+        typedstruct exception: true do
+          field :message, String.t(), default: "something went wrong"
+          field :code, integer()
+        end
+      end
   """
   defmacro typedstruct(opts \\ [], do: block) do
     ast = TypedStruct.__typedstruct__(block, opts)
@@ -119,6 +133,11 @@ defmodule TypedStruct do
 
   @doc false
   def __typedstruct__(block, opts) do
+    struct_definition =
+      if opts[:exception],
+        do: quote(do: defexception(@ts_fields)),
+        else: quote(do: defstruct(@ts_fields))
+
     quote do
       Enum.each(unquote(@accumulating_attrs), fn attr ->
         Module.register_attribute(__MODULE__, attr, accumulate: true)
@@ -131,7 +150,7 @@ defmodule TypedStruct do
       unquote(block)
 
       @enforce_keys @ts_enforce_keys
-      defstruct @ts_fields
+      unquote(struct_definition)
 
       TypedStruct.__typedoc__(@ts_parameter_docs, @ts_field_docs)
 

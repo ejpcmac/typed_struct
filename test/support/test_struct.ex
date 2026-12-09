@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2018 Marcin Górnik <marcin.gornik@gmail.com>
 # SPDX-FileCopyrightText: 2022 Phil Chen <06fahchen@gmail.com>
 # SPDX-FileCopyrightText: 2023 Serge Aleynikov <saleyn@gmail.com>
+# SPDX-FileCopyrightText: 2026 agustin2606 <agustinvarela2606@gmail.com>
 #
 # SPDX-License-Identifier: MIT
 
@@ -122,6 +123,30 @@ defmodule TypedStruct.TestStruct do
 
     typedstruct module: Struct do
       field :field, term()
+    end
+  end
+
+  defmodule Error do
+    @moduledoc """
+    An exception defined with `TypedStruct`.
+    """
+    use TypedStruct
+
+    typedstruct exception: true do
+      field :message, String.t(), default: "an error occurred"
+      field :code, integer()
+    end
+
+    defmodule Expected do
+      @moduledoc """
+      `Error` but defined manually.
+      """
+      defexception message: "an error occurred", code: nil
+
+      @type t() :: %__MODULE__{
+              message: String.t(),
+              code: integer() | nil
+            }
     end
   end
 
