@@ -215,6 +215,20 @@ defmodule MyModule do
 end
 ```
 
+You can also define an exception instead of a plain struct:
+
+```elixir
+defmodule MyError do
+  use TypedStruct
+
+  # Use `defexception` instead of `defstruct`.
+  typedstruct exception: true do
+    field :message, String.t(), default: "something went wrong"
+    field :code, integer()
+  end
+end
+```
+
 ### Documentation
 
 To add a `@typedoc` to the struct type, just add the attribute in the
@@ -462,6 +476,26 @@ defmodule MyModule do
           }
   end
 end
+```
+
+Passing `exception: true` defines the struct with `defexception` instead of
+`defstruct`, so the following definition:
+
+```elixir
+typedstruct exception: true do
+  field :message, String.t(), default: "something went wrong"
+end
+```
+
+becomes:
+
+```elixir
+@enforce_keys []
+defexception message: "something went wrong"
+
+@type t() :: %__MODULE__{
+        message: String.t()
+      }
 ```
 
 <!-- @moduledoc -->
