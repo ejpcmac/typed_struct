@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2018, 2020, 2022, 2025 Jean-Philippe Cugnet <jean-philippe@cugnet.eu>
 # SPDX-FileCopyrightText: 2018 Marcin Górnik <marcin.gornik@gmail.com>
 # SPDX-FileCopyrightText: 2022 Phil Chen <06fahchen@gmail.com>
+# SPDX-FileCopyrightText: 2026 agustin2606 <agustinvarela2606@gmail.com>
 #
 # SPDX-License-Identifier: MIT
 
@@ -49,51 +50,46 @@ defmodule TypedStructTest do
   end
 
   test "generates a type for the struct" do
-    # Get both types and standardise them (remove line numbers and rename
-    # the second struct with the name of the first one).
-    type1 =
-      TestStruct.BaseFeatures
-      |> extract_first_type()
-      |> standardise(TestStruct.BaseFeatures)
-
-    type2 =
-      TestStruct.BaseFeatures.Expected
-      |> extract_first_type()
-      |> standardise(TestStruct.BaseFeatures.Expected)
-
-    assert type1 == type2
+    assert_type_is_expected(TestStruct.BaseFeatures)
   end
 
-  test "generates an opaque type if `opaque: true` is set" do
-    # Get both types and standardise them (remove line numbers and rename
-    # the second struct with the name of the first one).
-    type1 =
-      TestStruct.Opaque
-      |> extract_first_type(:opaque)
-      |> standardise(TestStruct.Opaque)
+  test "generates a public type if `visibility: :public` is set" do
+    assert_type_is_expected(TestStruct.Public)
+  end
 
-    type2 =
-      TestStruct.Opaque.Expected
-      |> extract_first_type(:opaque)
-      |> standardise(TestStruct.Opaque.Expected)
+  test "generates a private type if `visibility: :private` is set" do
+    refute is_nil(extract_first_type(TestStruct.Private.Expected, :typep))
+    assert_type_is_expected(TestStruct.Private, :typep)
+  end
 
-    assert type1 == type2
+  test "generates an opaque type if `visibility: :opaque` is set" do
+    assert_type_is_expected(TestStruct.Opaque, :opaque)
+  end
+
+  test "generates an opaque type and prints a deprecation warning if `opaque: true` is set" do
+    # NOTE: Getting the type from a module compiled in a test requires its
+    # bytecode to include debug info.
+    Code.put_compiler_option(:debug_info, true)
+
+    assert capture_io(:stderr, fn ->
+             {:module, _, bytecode, _} =
+               defmodule DeprecatedOpaque do
+                 use TypedStruct
+
+                 typedstruct opaque: true do
+                   field :int, integer()
+                 end
+               end
+
+             send(self(), {:bytecode, bytecode})
+           end) =~ "the opaque option is deprecated"
+
+    assert_received {:bytecode, bytecode}
+    assert {:ok, [opaque: {:t, _, []}]} = Code.Typespec.fetch_types(bytecode)
   end
 
   test "generates a parameterized type for the struct" do
-    # Get both types and standardise them (remove line numbers and rename
-    # the second struct with the name of the first one).
-    type1 =
-      TestStruct.WithParameter
-      |> extract_first_type()
-      |> standardise(TestStruct.WithParameter)
-
-    type2 =
-      TestStruct.WithParameter.Expected
-      |> extract_first_type()
-      |> standardise(TestStruct.WithParameter.Expected)
-
-    assert type1 == type2
+    assert_type_is_expected(TestStruct.WithParameter)
   end
 
   test "generates the struct in a submodule if `module: ModuleName` is set" do
@@ -208,6 +204,24 @@ defmodule TypedStructTest do
              "adding parameter or field documentation has no effect without a @typedoc"
   end
 
+  test "prints a warning if `:doc` is set on a field but the type is private" do
+    assert capture_io(
+             :stderr,
+             fn ->
+               defmodule FieldDocWithPrivateType do
+                 use TypedStruct
+
+                 typedstruct visibility: :private do
+                   field :field, term(), doc: "just a field"
+                 end
+
+                 @type public() :: t()
+               end
+             end
+           ) =~
+             "adding parameter or field documentation has no effect on a private type"
+  end
+
   ############################################################################
   ##                                Problems                                ##
   ############################################################################
@@ -283,28 +297,64 @@ defmodule TypedStructTest do
     end
   end
 
+  test "it is not possible to set both `visibility` and `opaque`" do
+    assert_raise ArgumentError,
+                 "the visibility and opaque options cannot be set at the same time",
+                 fn ->
+                   defmodule InvalidStruct do
+                     use TypedStruct
+
+                     typedstruct visibility: :opaque, opaque: true do
+                       field :field, term()
+                     end
+                   end
+                 end
+  end
+
+  test "the visibility must be :public, :private or :opaque" do
+    assert_raise ArgumentError,
+                 "the visibility must be :public, :private or :opaque, got :internal",
+                 fn ->
+                   defmodule InvalidStruct do
+                     use TypedStruct
+
+                     typedstruct visibility: :internal do
+                       field :field, term()
+                     end
+                   end
+                 end
+  end
+
   test "aliases are properly resolved in types" do
-    # Get both types and standardise them (remove line numbers and rename
-    # the second struct with the name of the first one).
-    type1 =
-      TestStruct.Alias.With
-      |> extract_first_type()
-      |> standardise(TestStruct.Alias.With)
-
-    type2 =
-      TestStruct.Alias.Without
-      |> extract_first_type()
-      |> standardise(TestStruct.Alias.Without)
-
-    assert type1 == type2
+    assert_type_eq(TestStruct.Alias.With, TestStruct.Alias.Without)
   end
 
   ############################################################################
   ##                                Helpers                                 ##
   ############################################################################
 
+  # Asserts `module.t()` is equivalent to `module.Expected.t()`.
+  defp assert_type_is_expected(module, type_keyword \\ :type) do
+    assert_type_eq(module, Module.concat([module, Expected]), type_keyword)
+  end
+
+  # Asserts the type from `module1` is equivalent to the one in `module2`.
+  defp assert_type_eq(module1, module2, type_keyword \\ :type) do
+    type1 =
+      module1
+      |> extract_first_type(type_keyword)
+      |> standardise(module1)
+
+    type2 =
+      module2
+      |> extract_first_type(type_keyword)
+      |> standardise(module2)
+
+    assert type1 == type2
+  end
+
   # Extracts the first type from a module.
-  defp extract_first_type(bytecode, type_keyword \\ :type) do
+  defp extract_first_type(bytecode, type_keyword) do
     case Code.Typespec.fetch_types(bytecode) do
       {:ok, types} -> Keyword.get(types, type_keyword)
       _ -> nil

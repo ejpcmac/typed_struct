@@ -3,6 +3,7 @@
 # SPDX-FileCopyrightText: 2022 Jonathan Chukinas <chukinas@gmail.com>
 # SPDX-FileCopyrightText: 2022 Balázs Jávorszky <javorszky.balazs@estyle.hu>
 # SPDX-FileCopyrightText: 2022 Phil Chen <06fahchen@gmail.com>
+# SPDX-FileCopyrightText: 2026 agustin2606 <agustinvarela2606@gmail.com>
 #
 # SPDX-License-Identifier: MIT
 
@@ -44,8 +45,11 @@ defmodule TypedStruct do
     * `enforce` - if set to true, sets `enforce: true` to all fields by default.
       This can be overridden by setting `enforce: false` or a default value on
       individual fields.
-    * `opaque` - if set to true, creates an opaque type for the struct.
+    * `visibility` - the visibility of the type: `:public` (default),
+      `:private` or `:opaque`.
     * `module` - if set, creates the struct in a submodule named `module`.
+    * `opaque` - (deprecated, use `visibility: :opaque`) if set to true,
+      creates an opaque type for the struct.
 
   ## Examples
 
@@ -99,6 +103,7 @@ defmodule TypedStruct do
       end
   """
   defmacro typedstruct(opts \\ [], do: block) do
+    opts = Keyword.put(opts, :visibility, visibility(opts, __CALLER__))
     ast = TypedStruct.__typedstruct__(block, opts)
 
     case opts[:module] do
@@ -133,21 +138,26 @@ defmodule TypedStruct do
       @enforce_keys @ts_enforce_keys
       defstruct @ts_fields
 
-      TypedStruct.__typedoc__(@ts_parameter_docs, @ts_field_docs)
+      TypedStruct.__typedoc__(
+        @ts_parameter_docs,
+        @ts_field_docs,
+        unquote(opts[:visibility])
+      )
 
       TypedStruct.__type__(
         Enum.reverse(@ts_parameters),
         @ts_types,
-        unquote(opts)
+        unquote(opts[:visibility])
       )
     end
   end
 
   @doc false
-  defmacro __typedoc__(parameter_docs, field_docs) do
+  defmacro __typedoc__(parameter_docs, field_docs, visibility) do
     quote bind_quoted: [
             parameter_docs: parameter_docs,
-            field_docs: field_docs
+            field_docs: field_docs,
+            visibility: visibility
           ] do
       parameter_docs =
         parameter_docs
@@ -165,21 +175,34 @@ defmodule TypedStruct do
 
       if parameter_docs != "" || field_docs != "" do
         # If there are field docs, we complete the `@typedoc` with field
-        # documentation. However, if there is no `@typedoc` already, let’s emit
-        # a warning instead.
-        if Module.has_attribute?(__MODULE__, :typedoc) do
-          @typedoc """
-          #{@typedoc}#{parameter_docs}#{field_docs}
-          """
-        else
-          IO.warn(
-            """
-            adding parameter or field documentation has no effect without a @typedoc
+        # documentation. However, if there is no `@typedoc` already, or if the
+        # type is private and cannot be documented, let’s emit a warning
+        # instead.
+        cond do
+          visibility == :private ->
+            IO.warn(
+              """
+              adding parameter or field documentation has no effect on a private type
 
-            hint: add a @typedoc on your `typedstruct` definition
-            """,
-            Macro.Env.stacktrace(__ENV__)
-          )
+              hint: private types cannot be documented
+              """,
+              Macro.Env.stacktrace(__ENV__)
+            )
+
+          Module.has_attribute?(__MODULE__, :typedoc) ->
+            @typedoc """
+            #{@typedoc}#{parameter_docs}#{field_docs}
+            """
+
+          true ->
+            IO.warn(
+              """
+              adding parameter or field documentation has no effect without a @typedoc
+
+              hint: add a @typedoc on your `typedstruct` definition
+              """,
+              Macro.Env.stacktrace(__ENV__)
+            )
         end
       end
     end
@@ -190,19 +213,61 @@ defmodule TypedStruct do
   def __add_heading__(doc, heading), do: "\n\n## #{heading}\n\n#{doc}"
 
   @doc false
-  defmacro __type__(parameters, types, opts) do
-    if Keyword.get(opts, :opaque, false) do
-      quote bind_quoted: [parameters: parameters, types: types] do
-        @opaque t(unquote_splicing(parameters)) :: %__MODULE__{
+  defmacro __type__(parameters, types, visibility) do
+    case visibility do
+      :public ->
+        quote bind_quoted: [parameters: parameters, types: types] do
+          @type t(unquote_splicing(parameters)) :: %__MODULE__{
                   unquote_splicing(types)
                 }
-      end
-    else
-      quote bind_quoted: [parameters: parameters, types: types] do
-        @type t(unquote_splicing(parameters)) :: %__MODULE__{
-                unquote_splicing(types)
-              }
-      end
+        end
+
+      :private ->
+        quote bind_quoted: [parameters: parameters, types: types] do
+          @typep t(unquote_splicing(parameters)) :: %__MODULE__{
+                   unquote_splicing(types)
+                 }
+        end
+
+      :opaque ->
+        quote bind_quoted: [parameters: parameters, types: types] do
+          @opaque t(unquote_splicing(parameters)) :: %__MODULE__{
+                    unquote_splicing(types)
+                  }
+        end
+    end
+  end
+
+  # Gets the visibility of the type from the `typedstruct` options.
+  defp visibility(opts, env) do
+    case {Keyword.fetch(opts, :visibility), Keyword.fetch(opts, :opaque)} do
+      {{:ok, _}, {:ok, _}} ->
+        raise ArgumentError,
+              "the visibility and opaque options cannot be set at the same time"
+
+      {{:ok, visibility}, :error}
+      when visibility in [:public, :private, :opaque] ->
+        visibility
+
+      {{:ok, visibility}, :error} ->
+        raise ArgumentError,
+              "the visibility must be :public, :private or :opaque, " <>
+                "got #{inspect(visibility)}"
+
+      {:error, {:ok, opaque}} ->
+        IO.warn(
+          """
+          the opaque option is deprecated
+
+          hint: use `visibility: :opaque` instead
+          """,
+          Macro.Env.stacktrace(env)
+        )
+
+        if opaque, do: :opaque, else: :public
+
+      {:error, :error} ->
+        :public
     end
   end
 
