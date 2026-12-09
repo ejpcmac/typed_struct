@@ -1,5 +1,6 @@
 <!--
 SPDX-FileCopyrightText: 2018-2022, 2025 Jean-Philippe Cugnet <jean-philippe@cugnet.eu>
+SPDX-FileCopyrightText: 2026 agustin2606 <agustinvarela2606@gmail.com>
 SPDX-License-Identifier: CC-BY-SA-4.0
 -->
 
@@ -162,18 +163,34 @@ defmodule MyStruct do
 end
 ```
 
-You can also generate an opaque type for the struct:
+You can also generate an opaque or a private type for the struct:
 
 ```elixir
 defmodule MyOpaqueStruct do
   use TypedStruct
 
   # Generate an opaque type for the struct.
-  typedstruct opaque: true do
+  typedstruct visibility: :opaque do
     field :name, String.t()
   end
 end
+
+defmodule MyPrivateStruct do
+  use TypedStruct
+
+  # Generate a private type for the struct.
+  typedstruct visibility: :private do
+    field :name, String.t()
+  end
+
+  # Like any private type, it must be used in the module.
+  @spec new(String.t()) :: t()
+  def new(name), do: %__MODULE__{name: name}
+end
 ```
+
+When combined with the `module` option, the private type belongs to the
+submodule, so it can only be used from inside the `typedstruct` block.
 
 You can add type parameters:
 
@@ -400,11 +417,11 @@ case it is enforced. Both options would generate the following type:
       }
 ```
 
-Passing `opaque: true` replaces `@type` with `@opaque` in the struct type
-specification:
+Passing `visibility: :opaque` replaces `@type` with `@opaque` in the struct
+type specification:
 
 ```elixir
-typedstruct opaque: true do
+typedstruct visibility: :opaque do
   field :name, String.t()
 end
 ```
@@ -416,6 +433,10 @@ generates the following type:
           name: String.t() | nil
         }
 ```
+
+Likewise, passing `visibility: :private` replaces `@type` with `@typep`. As a
+private type cannot be documented, field and parameter documentation then has no
+effect.
 
 When you specify parameters with the `parameter/1` macro, they are used in the
 definition of the type:
