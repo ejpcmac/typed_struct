@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2018 Marcin Górnik <marcin.gornik@gmail.com>
 # SPDX-FileCopyrightText: 2022 Phil Chen <06fahchen@gmail.com>
 # SPDX-FileCopyrightText: 2023 Serge Aleynikov <saleyn@gmail.com>
+# SPDX-FileCopyrightText: 2026 agustin2606 <agustinvarela2606@gmail.com>
 #
 # SPDX-License-Identifier: MIT
 
@@ -61,13 +62,63 @@ defmodule TypedStruct.TestStruct do
     def enforce_keys, do: @enforce_keys
   end
 
+  defmodule Public do
+    @moduledoc """
+    A struct whose type is explicitly public.
+    """
+    use TypedStruct
+
+    typedstruct visibility: :public do
+      field :int, integer()
+    end
+
+    defmodule Expected do
+      @moduledoc """
+      `Public` but defined manually.
+      """
+      defstruct [:int]
+
+      @type t() :: %__MODULE__{
+              int: integer() | nil
+            }
+    end
+  end
+
+  defmodule Private do
+    @moduledoc """
+    A struct whose type is private.
+    """
+    use TypedStruct
+
+    typedstruct visibility: :private do
+      field :int, integer()
+    end
+
+    # A private type must be used to be kept in the bytecode.
+    @type public() :: t()
+
+    defmodule Expected do
+      @moduledoc """
+      `Private` but defined manually.
+      """
+      defstruct [:int]
+
+      @typep t() :: %__MODULE__{
+               int: integer() | nil
+             }
+
+      # A private type must be used to be kept in the bytecode.
+      @type public() :: t()
+    end
+  end
+
   defmodule Opaque do
     @moduledoc """
     A struct whose type is opaque.
     """
     use TypedStruct
 
-    typedstruct opaque: true do
+    typedstruct visibility: :opaque do
       field :int, integer()
     end
 
